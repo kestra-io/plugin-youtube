@@ -14,7 +14,6 @@ import org.apache.http.impl.auth.BasicScheme;
 import org.apache.http.impl.client.BasicAuthCache;
 import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.conn.DefaultProxyRoutePlanner;
-import org.apache.http.impl.execchain.TunnelRefusedException;
 
 import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.http.HttpTransport;
@@ -97,14 +96,13 @@ final class YoutubeHttpTransport {
 
     /** Returns a short, credential-free exception when the proxy answered 407, the original exception otherwise. */
     static Exception translate(Exception e) {
-        var proxyAuthRequired = switch (e) {
-            case HttpResponseException r -> r.getStatusCode() == 407;
-            case TunnelRefusedException t -> t.getResponse().getStatusLine().getStatusCode() == 407;
-            default -> false;
-        };
-        return proxyAuthRequired
+        return isProxyAuthFailure(e)
             ? new IllegalStateException("Proxy authentication failed (407): check proxy.username and proxy.password", e)
             : e;
+    }
+
+    static boolean isProxyAuthFailure(Exception e) {
+        return e instanceof HttpResponseException r && r.getStatusCode() == 407;
     }
 
     static void shutdown(YouTube youTube) throws IOException {

@@ -152,8 +152,8 @@ public class OAuth2 extends Task implements RunnableTask<OAuth2.Output> {
                 .build();
 
         } catch (IOException e) {
-            if (YoutubeHttpTransport.translate(e) instanceof RuntimeException proxyFailure) {
-                throw proxyFailure;
+            if (YoutubeHttpTransport.isProxyAuthFailure(e)) {
+                throw (RuntimeException) YoutubeHttpTransport.translate(e);
             }
             runContext.logger().error("Failed to refresh OAuth2 token", e);
             throw new RuntimeException("OAuth2 authentication failed: " + e.getMessage(), e);
