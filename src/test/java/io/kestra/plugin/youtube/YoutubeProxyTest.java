@@ -185,6 +185,41 @@ class YoutubeProxyTest {
     }
 
     @Test
+    void videoStatsWrongPasswordOnConnectGivesCleanMessage() throws Exception {
+        try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
+            var acceptor = Thread.ofVirtual().start(() ->
+            {
+                try (var socket = serverSocket.accept()) {
+                    var reader = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                    String line;
+                    while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                        // drain the request head
+                    }
+                    socket.getOutputStream().write(
+                        "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"proxy\"\r\nContent-Length: 0\r\n\r\n"
+                            .getBytes(StandardCharsets.UTF_8)
+                    );
+                    socket.getOutputStream().flush();
+                } catch (Exception e) {
+                    // the client may close the connection first
+                }
+            });
+
+            var task = VideoStats.builder()
+                .id("stats-" + UUID.randomUUID())
+                .type(VideoStats.class.getName())
+                .accessToken(Property.ofValue("token"))
+                .videoIds(Property.ofValue(List.of("dQw4w9WgXcQ")))
+                .proxy(httpProxy(serverSocket.getLocalPort(), "wrong"))
+                .build();
+
+            var exception = assertThrows(Exception.class, () -> task.run(runContextFactory.of()));
+            assertThat(exception.getMessage(), containsString("Proxy authentication failed (407)"));
+            acceptor.join();
+        }
+    }
+
+    @Test
     void nullProxyUsesNetHttpTransport() throws Exception {
         assertThat(YoutubeHttpTransport.create(runContextFactory.of(), null), instanceOf(NetHttpTransport.class));
     }

@@ -133,6 +133,8 @@ public class VideoStats extends AbstractYoutubeTask implements RunnableTask<Vide
         var youTube = createYoutubeService(runContext);
         try {
             videos = getVideos(youTube, parts, renderedVideoIds, renderedMaxResults);
+        } catch (Exception e) {
+            throw YoutubeHttpTransport.translate(e);
         } finally {
             YoutubeHttpTransport.shutdown(youTube);
         }

@@ -185,8 +185,9 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
             return evaluate(conditionContext, context, items);
 
         } catch (Exception e) {
-            runContext.logger().error("Error checking for new videos", e);
-            throw new RuntimeException("Failed to check for new videos: " + e.getMessage(), e);
+            var failure = YoutubeHttpTransport.translate(e);
+            runContext.logger().error("Error checking for new videos", failure);
+            throw new RuntimeException("Failed to check for new videos: " + failure.getMessage(), failure);
         } finally {
             YoutubeHttpTransport.shutdown(youtube);
         }

@@ -224,8 +224,9 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
             Execution execution = TriggerService.generateExecution(this, conditionContext, context, output);
             return Optional.of(execution);
         } catch (Exception e) {
-            runContext.logger().error("Error checking for new comments", e);
-            throw new RuntimeException("Failed to check for new comments: " + e.getMessage(), e);
+            var failure = YoutubeHttpTransport.translate(e);
+            runContext.logger().error("Error checking for new comments", failure);
+            throw new RuntimeException("Failed to check for new comments: " + failure.getMessage(), failure);
         } finally {
             YoutubeHttpTransport.shutdown(youTube);
         }

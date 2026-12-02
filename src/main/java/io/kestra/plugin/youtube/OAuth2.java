@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.time.Instant;
 
 import com.google.api.client.auth.oauth2.*;
-import com.google.api.client.http.HttpResponseException;
 import com.google.api.client.json.gson.GsonFactory;
 
 import io.kestra.core.http.client.configurations.ProxyConfiguration;
@@ -152,13 +151,10 @@ public class OAuth2 extends Task implements RunnableTask<OAuth2.Output> {
                 .expiresAt(expiresAt)
                 .build();
 
-        } catch (HttpResponseException e) {
-            if (e.getStatusCode() == 407) {
-                throw new RuntimeException("Proxy authentication failed (407): check proxy.username and proxy.password", e);
-            }
-            runContext.logger().error("Failed to refresh OAuth2 token", e);
-            throw new RuntimeException("OAuth2 authentication failed: " + e.getMessage(), e);
         } catch (IOException e) {
+            if (YoutubeHttpTransport.translate(e) instanceof RuntimeException proxyFailure) {
+                throw proxyFailure;
+            }
             runContext.logger().error("Failed to refresh OAuth2 token", e);
             throw new RuntimeException("OAuth2 authentication failed: " + e.getMessage(), e);
         } finally {
