@@ -54,6 +54,27 @@ import lombok.experimental.SuperBuilder;
                       - "9bZkp7q19f0"
                     includeSnippet: true
                 """
+        ),
+        @Example(
+            title = "Get statistics through an authenticated HTTP proxy",
+            full = true,
+            code = """
+                id: get_video_stats_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: get_stats
+                    type: io.kestra.plugin.youtube.VideoStats
+                    accessToken: "{{ secret('YOUTUBE_ACCESS_TOKEN') }}"
+                    videoIds:
+                      - "dQw4w9WgXcQ"
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
+                """
         )
     }
 )
@@ -93,8 +114,6 @@ public class VideoStats extends AbstractYoutubeTask implements RunnableTask<Vide
 
     @Override
     public Output run(RunContext runContext) throws Exception {
-        YouTube youTube = createYoutubeService(runContext);
-
         List<String> renderedVideoIds = runContext.render(this.videoIds).asList(String.class);
         boolean renderedIncludeSnippet = runContext.render(this.includeSnippet).as(Boolean.class).orElse(false);
         boolean renderedIncludeContentDetails = runContext.render(this.includeContentDetails).as(Boolean.class).orElse(false);
@@ -110,7 +129,13 @@ public class VideoStats extends AbstractYoutubeTask implements RunnableTask<Vide
             parts.add("contentDetails");
         }
 
-        List<Video> videos = getVideos(youTube, parts, renderedVideoIds, renderedMaxResults);
+        List<Video> videos;
+        var youTube = createYoutubeService(runContext);
+        try {
+            videos = getVideos(youTube, parts, renderedVideoIds, renderedMaxResults);
+        } finally {
+            YoutubeHttpTransport.shutdown(youTube);
+        }
 
         // Process the results
         List<VideoStatsData> results = new ArrayList<>();

@@ -4,11 +4,12 @@ import java.io.IOException;
 import java.time.Instant;
 
 import com.google.api.client.auth.oauth2.*;
-import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
+import io.kestra.core.models.annotations.PluginProperty;
 import io.kestra.core.models.property.Property;
 import io.kestra.core.models.tasks.RunnableTask;
 import io.kestra.core.models.tasks.Task;
@@ -18,7 +19,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 import lombok.experimental.SuperBuilder;
-import io.kestra.core.models.annotations.PluginProperty;
 
 @SuperBuilder
 @ToString
@@ -44,6 +44,27 @@ import io.kestra.core.models.annotations.PluginProperty;
                     clientId: "{{ secret('YOUTUBE_CLIENT_ID') }}"
                     clientSecret: "{{ secret('YOUTUBE_CLIENT_SECRET') }}"
                     refreshToken: "{{ secret('YOUTUBE_REFRESH_TOKEN') }}"
+                """
+        ),
+        @Example(
+            title = "Authentication with youtube through an authenticated HTTP proxy",
+            full = true,
+            code = """
+                id: youtube_auth_proxy
+                namespace: company.team
+
+                tasks:
+                  - id: authenticate
+                    type: io.kestra.plugin.youtube.OAuth2
+                    clientId: "{{ secret('YOUTUBE_CLIENT_ID') }}"
+                    clientSecret: "{{ secret('YOUTUBE_CLIENT_SECRET') }}"
+                    refreshToken: "{{ secret('YOUTUBE_REFRESH_TOKEN') }}"
+                    proxy:
+                      type: HTTP
+                      address: proxy.example.com
+                      port: 3128
+                      username: "{{ secret('PROXY_USERNAME') }}"
+                      password: "{{ secret('PROXY_PASSWORD') }}"
                 """
         )
     }
@@ -82,6 +103,15 @@ public class OAuth2 extends Task implements RunnableTask<OAuth2.Output> {
     @PluginProperty(group = "connection")
     private Property<String> tokenUrl = Property.ofValue("https://oauth2.googleapis.com/token");
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Optional proxy used for every call to Google. `proxy.type` defaults to `DIRECT`, which means no proxy: set `type: HTTP` (or `SOCKS`) together with `address` and `port`.
+            `username` and `password` enable Basic authentication on an HTTP proxy; SOCKS authentication is not supported."""
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Output run(RunContext runContext) throws Exception {
         String renderedClientId = runContext.render(this.clientId).as(String.class).orElseThrow();
@@ -89,10 +119,11 @@ public class OAuth2 extends Task implements RunnableTask<OAuth2.Output> {
         String renderedRefreshToken = runContext.render(this.refreshToken).as(String.class).orElseThrow();
         String renderedTokenUrl = runContext.render(this.tokenUrl).as(String.class).orElse("https://oauth2.googleapis.com/token");
 
+        var transport = YoutubeHttpTransport.create(runContext, proxy);
         try {
 
             RefreshTokenRequest request = new RefreshTokenRequest(
-                new NetHttpTransport(),
+                transport,
                 new GsonFactory(),
                 new com.google.api.client.http.GenericUrl(renderedTokenUrl),
                 renderedRefreshToken
@@ -123,6 +154,8 @@ public class OAuth2 extends Task implements RunnableTask<OAuth2.Output> {
         } catch (IOException e) {
             runContext.logger().error("Failed to refresh OAuth2 token", e);
             throw new RuntimeException("OAuth2 authentication failed: " + e.getMessage(), e);
+        } finally {
+            transport.shutdown();
         }
     }
 
