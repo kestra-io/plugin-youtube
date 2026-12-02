@@ -163,7 +163,7 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
         String renderedApplicationName = runContext.render(this.applicationName).as(String.class).orElse("kestra-yt-plugin");
         Integer renderedMaxResults = runContext.render(this.maxResults).as(Integer.class).orElse(5);
 
-        YouTube youtube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
+        var youtube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
 
         try {
             String uploadsPlaylistId = getUploadsPlaylistId(youtube, renderedChannelId);

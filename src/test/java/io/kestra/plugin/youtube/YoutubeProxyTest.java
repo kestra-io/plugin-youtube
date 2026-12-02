@@ -123,14 +123,13 @@ class YoutubeProxyTest {
             var task = oauth("http://token.example.test/token", httpProxy(server.getAddress().getPort(), "wrong"));
             var exception = assertThrows(RuntimeException.class, () -> task.run(runContextFactory.of()));
 
-            assertThat(exception.getMessage(), containsString("407"));
+            assertThat(exception.getMessage(), containsString("Proxy authentication failed (407)"));
         } finally {
             server.stop(0);
         }
     }
 
-    @Test
-    void httpsGoesThroughAuthenticatedConnect() throws Exception {
+    private void assertConnectThroughProxy(String expectedTarget, ThrowingTask task) throws Exception {
         var requestHead = new CompletableFuture<List<String>>();
 
         try (var serverSocket = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
@@ -151,15 +150,38 @@ class YoutubeProxyTest {
                 }
             });
 
-            var task = oauth("https://token.example.test/token", httpProxy(serverSocket.getLocalPort(), PASSWORD));
             // No TLS endpoint behind the proxy, so the call is expected to fail once the CONNECT is refused.
-            assertThrows(RuntimeException.class, () -> task.run(runContextFactory.of()));
+            assertThrows(Exception.class, () -> task.run(serverSocket.getLocalPort()));
 
             var lines = requestHead.get(10, TimeUnit.SECONDS);
-            assertThat(lines.getFirst(), containsString("CONNECT token.example.test:443"));
+            assertThat(lines.getFirst(), containsString("CONNECT " + expectedTarget));
             assertThat(lines.stream().anyMatch(l -> l.equalsIgnoreCase("Proxy-Authorization: " + BASIC)), is(true));
             acceptor.join();
         }
+    }
+
+    @FunctionalInterface
+    private interface ThrowingTask {
+        void run(int proxyPort) throws Exception;
+    }
+
+    @Test
+    void oauth2HttpsGoesThroughAuthenticatedConnect() throws Exception {
+        assertConnectThroughProxy("token.example.test:443", port -> oauth("https://token.example.test/token", httpProxy(port, PASSWORD)).run(runContextFactory.of()));
+    }
+
+    @Test
+    void videoStatsGoesThroughAuthenticatedConnect() throws Exception {
+        assertConnectThroughProxy(
+            "youtube.googleapis.com:443", port -> VideoStats.builder()
+                .id("stats-" + UUID.randomUUID())
+                .type(VideoStats.class.getName())
+                .accessToken(Property.ofValue("token"))
+                .videoIds(Property.ofValue(List.of("dQw4w9WgXcQ")))
+                .proxy(httpProxy(port, PASSWORD))
+                .build()
+                .run(runContextFactory.of())
+        );
     }
 
     @Test

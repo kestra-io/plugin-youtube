@@ -166,7 +166,7 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
 
         runContext.logger().info("Checking for new comments on {} videos", videosToMonitor.size());
 
-        YouTube youTube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
+        var youTube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
 
         Instant lastCheckTime = context.getNextExecutionDate() != null
             ? context.getNextExecutionDate().toInstant().minus(this.interval)
