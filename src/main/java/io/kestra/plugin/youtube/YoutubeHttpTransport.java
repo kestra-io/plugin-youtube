@@ -94,7 +94,6 @@ final class YoutubeHttpTransport {
         return new ApacheHttpTransport(client);
     }
 
-    /** Returns a short, credential-free exception when the proxy answered 407, the original exception otherwise. */
     static Exception translate(Exception e) {
         return isProxyAuthFailure(e)
             ? new IllegalStateException("Proxy authentication failed (407): check proxy.username and proxy.password", e)
