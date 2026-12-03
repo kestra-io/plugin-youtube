@@ -8,7 +8,6 @@ import java.util.Optional;
 
 import com.google.api.client.auth.oauth2.BearerToken;
 import com.google.api.client.auth.oauth2.Credential;
-import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.youtube.YouTube;
 import com.google.api.services.youtube.model.Channel;
@@ -16,6 +15,7 @@ import com.google.api.services.youtube.model.ChannelListResponse;
 import com.google.api.services.youtube.model.PlaylistItem;
 import com.google.api.services.youtube.model.PlaylistItemListResponse;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -140,6 +140,15 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
     @PluginProperty(group = "advanced")
     private Property<Duration> stateTtl;
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Optional proxy used for every call to Google. `proxy.type` defaults to `DIRECT`, which means no proxy: set `type: HTTP` (or `SOCKS`) together with `address` and `port`.
+            `username` and `password` enable Basic authentication on an HTTP proxy; SOCKS authentication is not supported."""
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Duration getInterval() {
         return this.interval;
@@ -154,7 +163,7 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
         String renderedApplicationName = runContext.render(this.applicationName).as(String.class).orElse("kestra-yt-plugin");
         Integer renderedMaxResults = runContext.render(this.maxResults).as(Integer.class).orElse(5);
 
-        YouTube youtube = createYoutubeService(renderedAccessToken, renderedApplicationName);
+        var youtube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
 
         try {
             String uploadsPlaylistId = getUploadsPlaylistId(youtube, renderedChannelId);
@@ -176,8 +185,11 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
             return evaluate(conditionContext, context, items);
 
         } catch (Exception e) {
-            runContext.logger().error("Error checking for new videos", e);
-            throw new RuntimeException("Failed to check for new videos: " + e.getMessage(), e);
+            var failure = YoutubeHttpTransport.translate(e);
+            runContext.logger().error("Error checking for new videos", failure);
+            throw new RuntimeException("Failed to check for new videos: " + failure.getMessage(), failure);
+        } finally {
+            YoutubeHttpTransport.shutdown(youtube);
         }
     }
 
@@ -275,12 +287,12 @@ public class VideoTrigger extends AbstractTrigger implements PollingTriggerInter
         return rendered.get();
     }
 
-    private YouTube createYoutubeService(String renderedAccessToken, String renderedApplicationName) {
+    private YouTube createYoutubeService(RunContext runContext, String renderedAccessToken, String renderedApplicationName) throws Exception {
         Credential credential = new Credential(BearerToken.authorizationHeaderAccessMethod());
         credential.setAccessToken(renderedAccessToken);
 
         return new YouTube.Builder(
-            new NetHttpTransport(),
+            YoutubeHttpTransport.create(runContext, proxy),
             new GsonFactory(),
             credential
         )

@@ -8,10 +8,10 @@ import java.util.Optional;
 
 import com.google.api.client.auth.oauth2.BearerToken;
 import com.google.api.client.auth.oauth2.Credential;
-import com.google.api.client.http.javanet.NetHttpTransport;
 import com.google.api.client.json.gson.GsonFactory;
 import com.google.api.services.youtube.YouTube;
 
+import io.kestra.core.http.client.configurations.ProxyConfiguration;
 import io.kestra.core.models.annotations.Example;
 import io.kestra.core.models.annotations.Plugin;
 import io.kestra.core.models.annotations.PluginProperty;
@@ -130,6 +130,15 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
     @PluginProperty(group = "advanced")
     private Property<String> applicationName = Property.ofValue("kestra-yt-plugin");
 
+    @Schema(
+        title = "Proxy configuration",
+        description = """
+            Optional proxy used for every call to Google. `proxy.type` defaults to `DIRECT`, which means no proxy: set `type: HTTP` (or `SOCKS`) together with `address` and `port`.
+            `username` and `password` enable Basic authentication on an HTTP proxy; SOCKS authentication is not supported."""
+    )
+    @PluginProperty(group = "connection")
+    private ProxyConfiguration proxy;
+
     @Override
     public Duration getInterval() {
         return this.interval;
@@ -145,8 +154,6 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
         Integer renderedMaxResults = runContext.render(this.maxResults).as(Integer.class).orElse(20);
         String renderedOrder = runContext.render(this.order).as(String.class).orElse("time");
 
-        YouTube youTube = createYoutubeService(renderedAccessToken, renderedApplicationName);
-
         List<String> videosToMonitor = new ArrayList<>();
         if (this.videoIds != null) {
             videosToMonitor.addAll(renderedVideoIds);
@@ -158,6 +165,8 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
         }
 
         runContext.logger().info("Checking for new comments on {} videos", videosToMonitor.size());
+
+        var youTube = createYoutubeService(runContext, renderedAccessToken, renderedApplicationName);
 
         Instant lastCheckTime = context.getNextExecutionDate() != null
             ? context.getNextExecutionDate().toInstant().minus(this.interval)
@@ -215,18 +224,21 @@ public class CommentTrigger extends AbstractTrigger implements PollingTriggerInt
             Execution execution = TriggerService.generateExecution(this, conditionContext, context, output);
             return Optional.of(execution);
         } catch (Exception e) {
-            runContext.logger().error("Error checking for new comments", e);
-            throw new RuntimeException("Failed to check for new comments: " + e.getMessage(), e);
+            var failure = YoutubeHttpTransport.translate(e);
+            runContext.logger().error("Error checking for new comments", failure);
+            throw new RuntimeException("Failed to check for new comments: " + failure.getMessage(), failure);
+        } finally {
+            YoutubeHttpTransport.shutdown(youTube);
         }
 
     }
 
-    private YouTube createYoutubeService(String renderedAccessToken, String renderedApplicationName) {
+    private YouTube createYoutubeService(RunContext runContext, String renderedAccessToken, String renderedApplicationName) throws Exception {
         Credential credential = new Credential(BearerToken.authorizationHeaderAccessMethod());
         credential.setAccessToken(renderedAccessToken);
 
         return new YouTube.Builder(
-            new NetHttpTransport(),
+            YoutubeHttpTransport.create(runContext, proxy),
             new GsonFactory(),
             credential
         )
